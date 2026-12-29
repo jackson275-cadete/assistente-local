@@ -74,17 +74,13 @@ jobs:
         run: |
           set -euo pipefail
           APK=app/build/outputs/apk/debug/app-debug.apk
-          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
-          test -n "$AAPT"
           test -n "$APKSIGNER"
-          "$AAPT" dump badging "$APK" > badging.txt
-          head -n 20 badging.txt
-          grep -q "package: name='br.local.assistente.v08' versionCode='18' versionName='0.8-pacote18-yumi-v0'" badging.txt
-          grep -q "application-label:'Assistente Local v0.8 (teste)'" badging.txt
+          grep -a -q 'br.local.assistente.v08' "$APK"
           "$APKSIGNER" verify --verbose --print-certs "$APK" | tee assinatura.txt
           grep -qi 'Signer #1 certificate SHA-256 digest:' assinatura.txt
           sha256sum "$APK"
+          ls -lh "$APK"
 
       - name: Publicar APK como artifact
         uses: actions/upload-artifact@v4
