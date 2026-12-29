@@ -1,0 +1,94 @@
+name: Compilar Yumi v0 (pacote18)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compilar:
+    name: Compilar Yumi v0 pacote18
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar repositório
+        uses: actions/checkout@v4
+        with:
+          ref: v08-teste-isolado
+
+      - name: Extrair pacote18 Yumi v0
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f AssistenteLocal_v0.8_pacote18-yumi-v0.zip
+          rm -rf extraido
+          mkdir extraido
+          unzip -q AssistenteLocal_v0.8_pacote18-yumi-v0.zip -d extraido
+          test -f extraido/AssistenteLocal/settings.gradle.kts
+          grep -q 'applicationId = "br.local.assistente.v08"' extraido/AssistenteLocal/app/build.gradle.kts
+          grep -q 'versionCode = 18' extraido/AssistenteLocal/app/build.gradle.kts
+          grep -q 'versionName = "0.8-pacote18-yumi-v0"' extraido/AssistenteLocal/app/build.gradle.kts
+
+      - name: Configurar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Restaurar chave persistente da v0.8
+        working-directory: extraido/AssistenteLocal
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_KEYSTORE_BASE64"
+          test -n "$ANDROID_KEYSTORE_PASSWORD"
+          test -n "$ANDROID_KEY_ALIAS"
+          test -n "$ANDROID_KEY_PASSWORD"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > chave-persistente.keystore
+          rm -f app/debug.keystore
+          keytool -importkeystore -noprompt -srckeystore chave-persistente.keystore -srcstorepass "$ANDROID_KEYSTORE_PASSWORD" -srcalias "$ANDROID_KEY_ALIAS" -srckeypass "$ANDROID_KEY_PASSWORD" -destkeystore app/debug.keystore -deststoretype PKCS12 -deststorepass android -destalias androiddebugkey -destkeypass android
+          rm -f chave-persistente.keystore
+          keytool -list -v -keystore app/debug.keystore -storepass android -alias androiddebugkey | grep -E 'SHA256:|SHA-256:'
+
+      - name: Compilar APK
+        working-directory: extraido/AssistenteLocal
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon :app:assembleDebug
+          test -f app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Verificar identidade e assinatura do APK
+        working-directory: extraido/AssistenteLocal
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          test -n "$AAPT"
+          test -n "$APKSIGNER"
+          "$AAPT" dump badging "$APK" | head -n 20
+          "$AAPT" dump badging "$APK" | grep -q "package: name='br.local.assistente.v08' versionCode='18' versionName='0.8-pacote18-yumi-v0'"
+          "$AAPT" dump badging "$APK" | grep -q "application-label:'Assistente Local v0.8 (teste)'"
+          "$APKSIGNER" verify --verbose --print-certs "$APK" | tee assinatura.txt
+          grep -qi 'Signer #1 certificate SHA-256 digest:' assinatura.txt
+          sha256sum "$APK"
+
+      - name: Publicar APK como artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Assistente-v08-pacote18-yumi-v0-APK
+          path: extraido/AssistenteLocal/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
