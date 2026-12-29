@@ -2,6 +2,11 @@ name: Compilar Yumi v0 (pacote18)
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - v08-teste-isolado
+    paths:
+      - 'AssistenteLocal_v0.8_pacote18-yumi-v0.zip'
 
 permissions:
   contents: read
