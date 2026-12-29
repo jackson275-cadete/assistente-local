@@ -7,6 +7,7 @@ on:
       - v08-teste-isolado
     paths:
       - 'AssistenteLocal_v0.8_pacote18-yumi-v0.zip'
+      - '.github/workflows/compilar-yumi-v0.yml'
 
 permissions:
   contents: read
@@ -43,26 +44,20 @@ jobs:
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.7'
 
       - name: Restaurar chave persistente da v0.8
         working-directory: extraido/AssistenteLocal
         shell: bash
         env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
-          test -n "$ANDROID_KEYSTORE_BASE64"
-          test -n "$ANDROID_KEYSTORE_PASSWORD"
-          test -n "$ANDROID_KEY_ALIAS"
-          test -n "$ANDROID_KEY_PASSWORD"
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > chave-persistente.keystore
+          test -n "$DEBUG_KEYSTORE_BASE64"
+          printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 --decode > /tmp/chave-persistente.p12
           rm -f app/debug.keystore
-          keytool -importkeystore -noprompt -srckeystore chave-persistente.keystore -srcstorepass "$ANDROID_KEYSTORE_PASSWORD" -srcalias "$ANDROID_KEY_ALIAS" -srckeypass "$ANDROID_KEY_PASSWORD" -destkeystore app/debug.keystore -deststoretype PKCS12 -deststorepass android -destalias androiddebugkey -destkeypass android
-          rm -f chave-persistente.keystore
+          keytool -importkeystore -noprompt -srckeystore /tmp/chave-persistente.p12 -srcstoretype PKCS12 -srcstorepass android -srcalias androiddebugkey -destkeystore app/debug.keystore -deststoretype JKS -deststorepass android -destalias androiddebugkey -destkeypass android
+          rm -f /tmp/chave-persistente.p12
           keytool -list -v -keystore app/debug.keystore -storepass android -alias androiddebugkey | grep -E 'SHA256:|SHA-256:'
 
       - name: Compilar APK
@@ -83,9 +78,10 @@ jobs:
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
           test -n "$AAPT"
           test -n "$APKSIGNER"
-          "$AAPT" dump badging "$APK" | head -n 20
-          "$AAPT" dump badging "$APK" | grep -q "package: name='br.local.assistente.v08' versionCode='18' versionName='0.8-pacote18-yumi-v0'"
-          "$AAPT" dump badging "$APK" | grep -q "application-label:'Assistente Local v0.8 (teste)'"
+          "$AAPT" dump badging "$APK" > badging.txt
+          head -n 20 badging.txt
+          grep -q "package: name='br.local.assistente.v08' versionCode='18' versionName='0.8-pacote18-yumi-v0'" badging.txt
+          grep -q "application-label:'Assistente Local v0.8 (teste)'" badging.txt
           "$APKSIGNER" verify --verbose --print-certs "$APK" | tee assinatura.txt
           grep -qi 'Signer #1 certificate SHA-256 digest:' assinatura.txt
           sha256sum "$APK"
